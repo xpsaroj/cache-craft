@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Input, Textarea } from "@/components/ui/input";
+import { VenuePicker } from "@/components/organizer/venue-picker";
 import {
   createEvent,
   updateEvent,
@@ -91,6 +92,7 @@ export function EventForm({ mode, event }: EventFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const {
     register,
+    control,
     handleSubmit,
     reset,
     setError,
@@ -195,22 +197,20 @@ export function EventForm({ mode, event }: EventFormProps) {
             )}
           </FormField>
 
-          <FormField
-            id="event-venue"
-            label="Venue ID"
-            description="Enter the UUID of an existing venue. Venue management isn't available in this version."
-            error={errors.venueId?.message}
-            required
-          >
-            {(fieldProps) => (
-              <Input
-                {...fieldProps}
-                placeholder="00000000-0000-0000-0000-000000000000"
-                className="font-mono text-xs sm:text-sm"
-                {...register("venueId")}
+          <Controller
+            control={control}
+            name="venueId"
+            render={({ field }) => (
+              <VenuePicker
+                value={field.value}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                error={errors.venueId?.message}
+                initialVenue={event?.venue ?? null}
+                disabled={isSubmitting}
               />
             )}
-          </FormField>
+          />
 
           <FormField
             id="event-description"
