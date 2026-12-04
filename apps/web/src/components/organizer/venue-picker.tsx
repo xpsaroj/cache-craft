@@ -202,8 +202,6 @@ export function VenuePicker({
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-  const hasSearchInput = searchInput.trim().length > 0;
-
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput.trim());

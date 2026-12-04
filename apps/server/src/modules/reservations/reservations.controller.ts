@@ -56,6 +56,7 @@ export class EventReservationsController {
   ) { }
 
   @Post()
+  @UseGuards(JwtAuthGuard)
   create(
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthenticatedUser,
