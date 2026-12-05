@@ -14,6 +14,23 @@ services:
     networks:
       - cc_network
 
+  redis:
+    image: redis:8-alpine
+    container_name: cache-craft-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - cc_network
+
   server:
     build: apps/server
     container_name: cachecraft_server
@@ -49,6 +66,7 @@ services:
 
 volumes:
   cc_pg_data:
+  redis_data:
 
 networks:
   cc_network:
