@@ -9,6 +9,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listEvents } from "@/lib/api/events";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
+import {
+  toStartOfDayIso
+} from "@/lib/utils/format";
 
 export function UpcomingEvents() {
   const { data, error, isLoading } = useApiQuery(
@@ -17,7 +20,9 @@ export function UpcomingEvents() {
       listEvents(
         {
           status: "PUBLISHED",
-          startsAfter: new Date().toISOString(),
+          startsAfter: toStartOfDayIso(
+            new Date().toLocaleDateString("en-CA"),
+          ),
           limit: 3,
           page: 1,
         },

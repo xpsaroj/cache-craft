@@ -4,9 +4,11 @@ import {
     NotFoundException,
     ConflictException,
     ForbiddenException,
+    Logger,
 } from '@nestjs/common';
 
 import { EventStatus } from 'src/database/schema';
+import { RedisService } from 'src/redis/redis.service';
 import { EventsRepository } from './events.repository';
 import { BookingsRepository } from '../bookings/bookings.repository';
 import { CreateEventDto } from './dto/create-event.dto';
@@ -21,7 +23,42 @@ export class EventsService {
     constructor(
         private readonly eventsRepository: EventsRepository,
         private readonly bookingsRepository: BookingsRepository,
+        private readonly redisService: RedisService,
     ) { }
+
+    private readonly logger = new Logger(EventsService.name);
+
+    private getEventCacheKey(eventId: string) {
+        return `events:${eventId}`;
+    }
+
+    private getEventsCacheKey(filters: FindEventsFilters) {
+        const normalizedFilters = Object.fromEntries(
+            Object.entries(filters)
+                .filter(([, value]) => value !== undefined && value !== null)
+                .sort(([a], [b]) => a.localeCompare(b)),
+        );
+
+        return `events:list:${JSON.stringify(normalizedFilters)}`;
+    }
+
+    private async invalidateEventCache(eventId: string) {
+        try {
+            await this.redisService.client.del(
+                this.getEventCacheKey(eventId),
+            );
+
+            const listKeys = await this.redisService.client.keys(
+                'events:list:*',
+            );
+
+            if (listKeys.length > 0) {
+                await this.redisService.client.del(...listKeys);
+            }
+        } catch (error) {
+            this.logger.warn(`Failed to invalidate event cache: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
 
     private requireEventOwnership<T extends { organizerId: string }>(
         event: T | undefined,
@@ -70,10 +107,41 @@ export class EventsService {
     }
 
     async getAnEvent(eventId: string) {
+        const cacheKey = this.getEventCacheKey(eventId);
+
+        // Check redis
+        try {
+            const cachedEvent = await this.redisService.client.get(cacheKey);
+
+            if (cachedEvent) {
+                try {
+                    return JSON.parse(cachedEvent)
+                } catch {
+                    // Invalid cached data: fall back to pg
+                    await this.redisService.client.del(cacheKey);
+                }
+            }
+        } catch (error) {
+            this.logger.warn(`Redis cache read failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+
+        // Cache miss: query pg
         const event = await this.eventsRepository.findById(eventId);
 
         if (!event) {
             throw new NotFoundException('Event not found.');
+        }
+
+        // Populate redis
+        try {
+            await this.redisService.client.set(
+                cacheKey,
+                JSON.stringify(event),
+                'EX',
+                300,
+            );
+        } catch (error) {
+            this.logger.warn(`Redis cache write failed: ${error instanceof Error ? error.message : String(error)}`);
         }
 
         return event;
@@ -96,7 +164,36 @@ export class EventsService {
             ...(dto.organizerId && { organizerId: dto.organizerId }),
         };
 
-        return this.eventsRepository.findMany(filters);
+        const cacheKey = this.getEventsCacheKey(filters);
+
+        try {
+            const cachedEvents = await this.redisService.client.get(cacheKey);
+
+            if (cachedEvents) {
+                try {
+                    return JSON.parse(cachedEvents);
+                } catch {
+                    await this.redisService.client.del(cacheKey);
+                }
+            }
+        } catch (error) {
+            this.logger.warn(`Redis cache read failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+
+        const events = await this.eventsRepository.findMany(filters);
+
+        try {
+            await this.redisService.client.set(
+                cacheKey,
+                JSON.stringify(events),
+                'EX',
+                120,
+            );
+        } catch (error) {
+            this.logger.warn(`Redis cache write failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+
+        return events;
     }
 
     async updateEvent(
@@ -167,6 +264,8 @@ export class EventsService {
             );
         }
 
+        await this.invalidateEventCache(eventId);
+
         return updatedEvent;
     }
 
@@ -182,6 +281,8 @@ export class EventsService {
         const event = await this.eventsRepository.delete(organizerId, eventId);
 
         if (event) {
+            await this.invalidateEventCache(eventId);
+
             return {
                 id: event.id,
                 deleted: true,
@@ -199,7 +300,10 @@ export class EventsService {
             [EventStatus.DRAFT],
         );
 
-        if (event) return event;
+        if (event) {
+            await this.invalidateEventCache(eventId);
+            return event;
+        }
 
         return this.handleEventMutationFailure(organizerId, eventId, 'publish');
     }
@@ -220,7 +324,10 @@ export class EventsService {
             [EventStatus.PUBLISHED],
         );
 
-        if (event) return event;
+        if (event) {
+            await this.invalidateEventCache(eventId);
+            return event;
+        }
 
         return this.handleEventMutationFailure(organizerId, eventId, 'unpublish');
     }
@@ -241,7 +348,10 @@ export class EventsService {
             [EventStatus.DRAFT, EventStatus.PUBLISHED],
         );
 
-        if (event) return event;
+        if (event) {
+            await this.invalidateEventCache(eventId);
+            return event;
+        }
 
         return this.handleEventMutationFailure(organizerId, eventId, 'cancel');
     }

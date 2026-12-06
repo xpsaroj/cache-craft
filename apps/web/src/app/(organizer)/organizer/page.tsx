@@ -25,6 +25,7 @@ import { useApiQuery } from "@/lib/hooks/use-api-query";
 import {
   formatDateTimeRange,
   formatNumber,
+  toStartOfDayIso
 } from "@/lib/utils/format";
 import {
   EVENT_STATUS_LABELS,
@@ -37,7 +38,9 @@ export default function OrganizerPage() {
   const { data, error, isLoading, refresh } = useApiQuery(
     `organizer-dashboard:${userId}`,
     async (signal) => {
-      const startsAfter = new Date().toISOString();
+      const startsAfter = toStartOfDayIso(
+        new Date().toLocaleDateString("en-CA"),
+      );
       const [upcoming, published, drafts, all] = await Promise.all([
         listEvents(
           { organizerId: userId, startsAfter, limit: 5, page: 1 },
