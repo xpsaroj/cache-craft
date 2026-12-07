@@ -48,13 +48,24 @@ export class EventsService {
                 this.getEventCacheKey(eventId),
             );
 
-            const listKeys = await this.redisService.client.keys(
-                'events:list:*',
-            );
+            let cursor = "0";
 
-            if (listKeys.length > 0) {
-                await this.redisService.client.del(...listKeys);
-            }
+            do {
+                const [nextCursor, keys] =
+                    await this.redisService.client.scan(
+                        cursor,
+                        "MATCH",
+                        "events:list:*",
+                        "COUNT",
+                        100,
+                    );
+
+                cursor = nextCursor;
+
+                if (keys.length > 0) {
+                    await this.redisService.client.del(...keys);
+                }
+            } while (cursor !== "0");
         } catch (error) {
             this.logger.warn(`Failed to invalidate event cache: ${error instanceof Error ? error.message : String(error)}`);
         }
@@ -99,11 +110,15 @@ export class EventsService {
 
         validateEventDates(dates);
 
-        return this.eventsRepository.create({
+        const event = await this.eventsRepository.create({
             ...dto,
             ...dates,
             organizerId,
         });
+
+        await this.invalidateEventCache(event.id);
+
+        return event;
     }
 
     async getAnEvent(eventId: string) {

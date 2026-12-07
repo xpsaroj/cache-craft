@@ -9,6 +9,7 @@ import { UsersModule } from './modules/users/users.module';
 import { EventsModule } from './modules/events/events.module';
 import { ReservationsModule } from './modules/reservations/reservations.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
+import { VenuesModule } from './modules/venues/venues.module';
 import { RedisModule } from './redis/redis.module';
 
 @Module({
@@ -25,6 +26,7 @@ import { RedisModule } from './redis/redis.module';
     EventsModule,
     ReservationsModule,
     BookingsModule,
+    VenuesModule,
     RedisModule
   ],
 })

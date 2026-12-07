@@ -13,7 +13,7 @@ export const eventFormSchema = z
     venueId: z
       .string()
       .trim()
-      .min(1, "Enter the venue ID.")
+      .min(1, "Select a venue.")
       .uuid("Enter a valid venue UUID."),
     title: z
       .string()
