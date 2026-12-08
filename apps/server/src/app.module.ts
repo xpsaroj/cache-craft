@@ -11,6 +11,7 @@ import { ReservationsModule } from './modules/reservations/reservations.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { VenuesModule } from './modules/venues/venues.module';
 import { RedisModule } from './redis/redis.module';
+import { SessionsModule } from './modules/sessions/sessions.module';
 
 @Module({
   imports: [
@@ -27,7 +28,8 @@ import { RedisModule } from './redis/redis.module';
     ReservationsModule,
     BookingsModule,
     VenuesModule,
-    RedisModule
+    RedisModule,
+    SessionsModule
   ],
 })
 export class AppModule { }

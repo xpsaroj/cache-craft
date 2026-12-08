@@ -7,6 +7,7 @@ import type { StringValue } from 'ms';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UsersModule } from '../users/users.module';
+import { SessionsModule } from '../sessions/sessions.module';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { RolesGuard } from './guards/roles.guard';
 
@@ -14,6 +15,7 @@ import { RolesGuard } from './guards/roles.guard';
   imports: [
     PassportModule,
     UsersModule,
+    SessionsModule,
 
     JwtModule.registerAsync({
       imports: [ConfigModule],

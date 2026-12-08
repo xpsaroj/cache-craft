@@ -26,3 +26,11 @@ export function register(input: RegisterInput): Promise<AuthResponse> {
     auth: false,
   });
 }
+
+export function refresh(input: { refreshToken: string }): Promise<AuthResponse> {
+  return apiRequest<AuthResponse>('/auth/refresh', {
+    method: 'POST',
+    body: input,
+    auth: false,
+  });
+}

@@ -1,17 +1,40 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { hashPassword, verifyPassword } from 'src/common/utils/password.util';
 import { UsersRepository } from 'src/modules/users/users.repository';
+import { SessionsService } from '../sessions/sessions.service';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly usersRepository: UsersRepository,
-    private readonly jwtService: JwtService
+    private readonly jwtService: JwtService,
+    private readonly sessionsService: SessionsService,
   ) { }
+
+  private async createAuthSession(user: {
+    id: string;
+    role: string;
+  }) {
+    const payload = {
+      sub: user.id,
+      role: user.role,
+    };
+
+    const [accessToken, session] = await Promise.all([
+      this.jwtService.signAsync(payload),
+      this.sessionsService.createSession(user.id),
+    ]);
+
+    return {
+      accessToken,
+      refreshToken: session.refreshToken,
+      refreshTokenExpiresIn: session.expiresIn,
+    };
+  }
 
   async register(dto: RegisterDto) {
     const existingUser = await this.usersRepository.findUserByEmail(dto.email)
@@ -25,14 +48,7 @@ export class AuthService {
       passwordHash: await hashPassword(dto.password),
     })
 
-    const payload = {
-      sub: user.id,
-      role: user.role,
-    }
-
-    const accessToken = await this.jwtService.signAsync(payload)
-
-    return { accessToken }
+    return this.createAuthSession(user);
   }
 
   async login(dto: LoginDto) {
@@ -48,13 +64,27 @@ export class AuthService {
       throw new UnauthorizedException("Invalid credentials.")
     }
 
-    const payload = {
-      sub: user.id,
-      role: user.role,
+    return this.createAuthSession(user);
+  }
+
+  async refresh(refreshToken: string) {
+    const session = await this.sessionsService.rotateRefreshToken(refreshToken);
+
+    const user = await this.usersRepository.findUserById(session.userId);
+
+    if (!user) {
+      throw new UnauthorizedException('Invalid refresh token.');
     }
 
-    const accessToken = await this.jwtService.signAsync(payload)
+    const accessToken = await this.jwtService.signAsync({
+      sub: user.id,
+      role: user.role,
+    });
 
-    return { accessToken }
+    return {
+      accessToken,
+      refreshToken: session.refreshToken,
+      refreshTokenExpiresIn: session.expiresIn,
+    };
   }
 }

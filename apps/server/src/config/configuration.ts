@@ -1,4 +1,7 @@
 export default () => ({
+    auth: {
+        refreshTokenExpiresIn: 7 * 24 * 60 * 60,
+    },
     jwt: {
         secret: process.env.JWT_SECRET,
         accessTokenExpiresIn: process.env.JWT_ACCESS_TOKEN_EXPIRES_IN ?? '15m',

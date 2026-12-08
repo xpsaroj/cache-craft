@@ -4,10 +4,14 @@ import type {
   ApiFieldError,
 } from "@/types/api";
 import {
-  clearAccessToken,
   emitUnauthorized,
   readAccessToken,
+  readRefreshToken,
+  writeTokens,
+  clearTokens,
 } from "@/lib/auth/token";
+
+import { refresh } from './auth';
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE";
 
@@ -297,18 +301,41 @@ export function buildQueryString(
   return query ? `?${query}` : "";
 }
 
-export async function apiRequest<T>(
-  path: string,
-  options: RequestOptions = {},
-): Promise<T> {
-  const {
-    method = "GET",
-    body,
-    signal,
-    auth = true,
-  } = options;
 
-  const token = auth ? readAccessToken() : null;
+let refreshPromise: Promise<string | null> | null = null;
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      const refreshToken = readRefreshToken();
+
+      if (!refreshToken) return null;
+
+      try {
+        const response = await refresh({ refreshToken });
+
+        writeTokens(response.accessToken, response.refreshToken);
+
+        return response.accessToken;
+      } catch {
+        clearTokens();
+        emitUnauthorized();
+        return null;
+      }
+    })().finally(() => {
+      refreshPromise = null;
+    });
+  }
+
+  return refreshPromise;
+}
+
+async function executeRequest<T>(
+  path: string,
+  options: RequestOptions,
+  token: string | null,
+): Promise<T> {
+  const { method = "GET", body, signal } = options;
   const headers = new Headers({ Accept: "application/json" });
 
   if (body !== undefined) {
@@ -348,11 +375,6 @@ export async function apiRequest<T>(
   const payload = await readResponseBody(response);
 
   if (!response.ok) {
-    if (response.status === 401 && token) {
-      clearAccessToken();
-      emitUnauthorized();
-    }
-
     const { rawMessage, fieldErrors } = getErrorMessagePayload(payload);
     const message = resolveUserMessage(
       response.status,
@@ -382,6 +404,34 @@ export async function apiRequest<T>(
     message: fallbackMessage(response.status),
     technicalMessage: "The API returned an unexpected response shape.",
   });
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const { auth = true } = options;
+  const token = auth ? readAccessToken() : null;
+
+  try {
+    return await executeRequest<T>(path, options, token);
+  } catch (error) {
+    if (
+      !auth ||
+      !(error instanceof ApiError) ||
+      error.status !== 401
+    ) {
+      throw error;
+    }
+
+    const newAccessToken = await refreshAccessToken();
+
+    if (!newAccessToken) {
+      throw error;
+    }
+
+    return executeRequest<T>(path, options, newAccessToken);
+  }
 }
 
 export function isAbortError(error: unknown): boolean {

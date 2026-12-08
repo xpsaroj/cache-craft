@@ -25,10 +25,11 @@ import {
 } from "@/lib/api/auth";
 import { useToast } from "@/lib/toast/toast-provider";
 import {
-  clearAccessToken,
+  clearTokens,
   readAccessToken,
+  readRefreshToken,
   UNAUTHORIZED_EVENT,
-  writeAccessToken,
+  writeTokens,
 } from "./token";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
@@ -59,9 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const lastUnauthorizedAt = useRef(0);
 
   useEffect(() => {
-    const token = readAccessToken();
-
-    if (!token) {
+    if (!readAccessToken() && !readRefreshToken()) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Sync auth state with the browser token store.
       setState(anonymousState);
       return;
@@ -78,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (!cancelled) {
-          clearAccessToken();
+          clearTokens();
           setState(anonymousState);
         }
       });
@@ -91,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleUnauthorized = () => {
-      clearAccessToken();
+      clearTokens();
       setState(anonymousState);
 
       const now = Date.now();
@@ -122,12 +121,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (input: LoginInput) => {
       const response = await loginRequest(input);
-      writeAccessToken(response.accessToken);
+      writeTokens(response.accessToken, response.refreshToken);
 
       try {
         return await loadAuthenticatedUser();
       } catch (error) {
-        clearAccessToken();
+        clearTokens();
         setState(anonymousState);
         throw error;
       }
@@ -138,12 +137,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (input: RegisterInput) => {
       const response = await registerRequest(input);
-      writeAccessToken(response.accessToken);
+      writeTokens(response.accessToken, response.refreshToken);
 
       try {
         return await loadAuthenticatedUser();
       } catch (error) {
-        clearAccessToken();
+        clearTokens();
         setState(anonymousState);
         throw error;
       }
@@ -152,12 +151,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
-    clearAccessToken();
+    clearTokens();
     setState(anonymousState);
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!readAccessToken()) {
+    if (!readAccessToken() && !readRefreshToken()) {
       setState(anonymousState);
       return null;
     }
@@ -165,7 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       return await loadAuthenticatedUser();
     } catch {
-      clearAccessToken();
+      clearTokens();
       setState(anonymousState);
       return null;
     }
