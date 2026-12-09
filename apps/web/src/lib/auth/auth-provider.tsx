@@ -21,6 +21,7 @@ import {
   login as loginRequest,
   register as registerRequest,
   logout as logoutRequest,
+  logoutAll as logoutAllRequest,
   type LoginInput,
   type RegisterInput,
 } from "@/lib/api/auth";
@@ -44,6 +45,7 @@ interface AuthContextValue extends AuthState {
   login: (input: LoginInput) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
   logout: () => Promise<void>;
+  logoutAll: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
   updateProfile: (input: UpdateProfileInput) => Promise<User>;
 }
@@ -166,6 +168,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const logoutAll = useCallback(async () => {
+    try {
+      await logoutAllRequest();
+    } catch {
+      // Local logout should still succeed if the request fails.
+    } finally {
+      clearTokens();
+      setState(anonymousState);
+    }
+  }, []);
+
   const refreshUser = useCallback(async () => {
     if (!readAccessToken() && !readRefreshToken()) {
       setState(anonymousState);
@@ -193,10 +206,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       login,
       register,
       logout,
+      logoutAll,
       refreshUser,
       updateProfile,
     }),
-    [state, login, register, logout, refreshUser, updateProfile],
+    [state, login, register, logout, logoutAll, refreshUser, updateProfile],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

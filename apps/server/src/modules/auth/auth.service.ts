@@ -91,4 +91,8 @@ export class AuthService {
   async logout(refreshToken: string, userId: string): Promise<void> {
     await this.sessionsService.revokeSession(refreshToken, userId);
   }
+
+  async logoutAll(userId: string): Promise<void> {
+    await this.sessionsService.revokeAllSessions(userId);
+  }
 }

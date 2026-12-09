@@ -41,3 +41,9 @@ export function logout(refreshToken: string): Promise<void> {
     body: { refreshToken },
   });
 }
+
+export function logoutAll(): Promise<void> {
+  return apiRequest<void>('/auth/logout-all', {
+    method: 'POST',
+  });
+}

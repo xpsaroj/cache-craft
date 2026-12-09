@@ -156,4 +156,25 @@ export class SessionsService {
             sessionId,
         );
     }
+
+    async revokeAllSessions(userId: string): Promise<void> {
+        const script = `
+    local sessionIds = redis.call('SMEMBERS', KEYS[1])
+
+    for _, sessionId in ipairs(sessionIds) do
+      redis.call('DEL', ARGV[1] .. sessionId)
+    end
+
+    redis.call('DEL', KEYS[1])
+
+    return #sessionIds
+  `;
+
+        await this.redisService.client.eval(
+            script,
+            1,
+            `auth:user:${userId}:sessions`,
+            'auth:session:',
+        );
+    }
 }

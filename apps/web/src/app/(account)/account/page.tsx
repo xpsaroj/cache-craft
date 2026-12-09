@@ -22,10 +22,11 @@ import { formatDate, getInitials } from "@/lib/utils/format";
 import { ROLE_LABELS } from "@/lib/utils/status";
 
 export default function AccountPage() {
-  const { user, updateProfile, logout } = useAuth();
+  const { user, updateProfile, logout, logoutAll } = useAuth();
   const { toast } = useToast();
   const router = useRouter();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [isLoggingOutAll, setIsLoggingOutAll] = useState(false);
   const {
     register,
     handleSubmit,
@@ -78,10 +79,22 @@ export default function AccountPage() {
     }
   });
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     toast({ title: "Signed out", variant: "success" });
     router.replace("/");
+  };
+
+  const handleLogoutAll = async () => {
+    setIsLoggingOutAll(true);
+
+    try {
+      await logoutAll();
+      toast({ title: "Signed out on all devices", variant: "success" });
+      router.replace("/");
+    } finally {
+      setIsLoggingOutAll(false);
+    }
   };
 
   if (!user) {
@@ -215,14 +228,24 @@ export default function AccountPage() {
             <p className="mt-1 text-sm leading-6 text-ink-muted">
               Sign out of this browser. You can sign back in at any time.
             </p>
-            <Button
-              variant="outline"
-              className="mt-4 w-full"
-              onClick={handleLogout}
-            >
-              <LogOut className="size-4" aria-hidden />
-              Sign out
-            </Button>
+            <div className="mt-4 space-y-3">
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={handleLogout}
+              >
+                <LogOut className="size-4" aria-hidden />
+                Sign out
+              </Button>
+              <Button
+                variant="outline"
+                className="w-full"
+                onClick={handleLogoutAll}
+                isLoading={isLoggingOutAll}
+              >
+                Sign out of all devices
+              </Button>
+            </div>
           </div>
         </aside>
       </div>

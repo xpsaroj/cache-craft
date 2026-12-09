@@ -36,4 +36,12 @@ export class AuthController {
   ) {
     return this.authService.logout(dto.refreshToken, user.id);
   }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('logout-all')
+  logoutAll(
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.authService.logoutAll(user.id);
+  }
 }
