@@ -87,4 +87,8 @@ export class AuthService {
       refreshTokenExpiresIn: session.expiresIn,
     };
   }
+
+  async logout(refreshToken: string, userId: string): Promise<void> {
+    await this.sessionsService.revokeSession(refreshToken, userId);
+  }
 }

@@ -110,4 +110,50 @@ export class SessionsService {
             expiresIn,
         };
     }
+
+    async revokeSession(
+        refreshToken: string,
+        userId: string,
+    ): Promise<void> {
+        const [sessionId, secret] = refreshToken.split('.');
+
+        if (!sessionId || !secret) return;
+
+        const tokenHash = createHash('sha256')
+            .update(secret)
+            .digest('hex');
+
+        const script = `
+    local sessionData = redis.call('GET', KEYS[1])
+
+    if not sessionData then
+      return 0
+    end
+
+    local session = cjson.decode(sessionData)
+
+    if session.userId ~= ARGV[1] then
+      return 0
+    end
+
+    if session.refreshTokenHash ~= ARGV[2] then
+      return 0
+    end
+
+    redis.call('DEL', KEYS[1])
+    redis.call('SREM', KEYS[2], ARGV[3])
+
+    return 1
+  `;
+
+        await this.redisService.client.eval(
+            script,
+            2,
+            `auth:session:${sessionId}`,
+            `auth:user:${userId}:sessions`,
+            userId,
+            tokenHash,
+            sessionId,
+        );
+    }
 }

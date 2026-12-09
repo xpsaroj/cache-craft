@@ -34,3 +34,10 @@ export function refresh(input: { refreshToken: string }): Promise<AuthResponse> 
     auth: false,
   });
 }
+
+export function logout(refreshToken: string): Promise<void> {
+  return apiRequest<void>('/auth/logout', {
+    method: 'POST',
+    body: { refreshToken },
+  });
+}

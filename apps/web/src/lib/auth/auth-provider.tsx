@@ -20,6 +20,7 @@ import {
 import {
   login as loginRequest,
   register as registerRequest,
+  logout as logoutRequest,
   type LoginInput,
   type RegisterInput,
 } from "@/lib/api/auth";
@@ -42,7 +43,7 @@ interface AuthState {
 interface AuthContextValue extends AuthState {
   login: (input: LoginInput) => Promise<User>;
   register: (input: RegisterInput) => Promise<User>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
   updateProfile: (input: UpdateProfileInput) => Promise<User>;
 }
@@ -150,9 +151,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadAuthenticatedUser],
   );
 
-  const logout = useCallback(() => {
-    clearTokens();
-    setState(anonymousState);
+  const logout = useCallback(async () => {
+    const refreshToken = readRefreshToken();
+
+    try {
+      if (refreshToken) {
+        await logoutRequest(refreshToken);
+      }
+    } catch {
+      // Local logout should still succeed if the API request fails.
+    } finally {
+      clearTokens();
+      setState(anonymousState);
+    }
   }, []);
 
   const refreshUser = useCallback(async () => {
