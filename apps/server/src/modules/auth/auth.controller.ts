@@ -1,4 +1,5 @@
 import { Controller, Post, Body, UseGuards } from '@nestjs/common';
+import { Throttle, seconds } from '@nestjs/throttler';
 
 import { CurrentUser } from './decorators/current-user.decorator';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
@@ -13,16 +14,34 @@ import { RefreshTokenDto } from './dto/refresh-token.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) { }
 
+  @Throttle({
+    default: {
+      limit: 3,
+      ttl: seconds(60),
+    },
+  })
   @Post('register')
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto)
   }
 
+  @Throttle({
+    default: {
+      limit: 5,
+      ttl: seconds(60),
+    },
+  })
   @Post('login')
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto)
   }
 
+  @Throttle({
+    default: {
+      limit: 10,
+      ttl: seconds(60),
+    },
+  })
   @Post('refresh')
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
