@@ -5,7 +5,6 @@ import { DRIZZLE } from 'src/database/database.constants';
 import type { DrizzleDb } from 'src/database/database.types';
 import { bookings, bookingItems } from 'src/database/schema';
 import { BookingStatus } from 'src/database/schema';
-import { createPaginatedResult } from "src/common/utils/create-paginated-result";
 import type { CreateBookingData } from './bookings.types';
 
 @Injectable()

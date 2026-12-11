@@ -1,4 +1,6 @@
 import { Injectable, ConflictException, NotFoundException } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 
 import { ReservationsRepository } from './reservations.repository';
 import { EventsRepository } from '../events/events.repository';
@@ -12,6 +14,9 @@ export class ReservationsService {
     constructor(
         private readonly reservationsRepository: ReservationsRepository,
         private readonly eventsRepository: EventsRepository,
+
+        @InjectQueue('reservations')
+        private readonly reservationsQueue: Queue,
     ) { }
 
     async reserveASeat(eventId: string, userId: string, dto: CreateReservationDto) {
@@ -38,6 +43,28 @@ export class ReservationsService {
         if (!reservation) {
             throw new ConflictException("Seat is already reserved");
         }
+
+        await this.reservationsQueue.add(
+            'expire-reservation',
+            {
+                reservationId: reservation.id,
+                seatId: reservation.seatId,
+                expiresAt: expiresAt.toISOString(),
+            },
+            {
+                delay: this.RESERVATION_DURATION,
+                jobId: `expire-${reservation.id}-${expiresAt.getTime()}`,
+                attempts: 3,
+                backoff: {
+                    type: 'exponential',
+                    delay: 1000,
+                },
+                removeOnComplete: true,
+                removeOnFail: {
+                    count: 1000,
+                },
+            },
+        );
 
         return reservation;
     }

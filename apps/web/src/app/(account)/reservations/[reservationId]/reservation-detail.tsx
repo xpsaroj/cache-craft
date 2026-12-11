@@ -160,7 +160,6 @@ export function ReservationDetail({
       }
 
       removeReservationDetail(reservation.id);
-      void releaseReservation(reservation.id).catch(() => undefined);
 
       toast({
         title: "Booking created",

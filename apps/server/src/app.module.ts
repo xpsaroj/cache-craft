@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from "@nestjs/config";
+import { ConfigModule, ConfigService } from "@nestjs/config";
 import { APP_GUARD } from '@nestjs/core';
 import {
   ThrottlerGuard,
@@ -7,6 +7,7 @@ import {
   seconds,
 } from '@nestjs/throttler';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
+import { BullModule } from '@nestjs/bullmq';
 
 import { resolveEnvFilePath, validate } from "./config/env.validation";
 import configuration from './config/configuration';
@@ -43,6 +44,17 @@ import { RedisService } from './redis/redis.service';
         storage: new ThrottlerStorageRedisService(
           redisService.client,
         ),
+      }),
+    }),
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        connection: {
+          host: configService.getOrThrow<string>('redis.host'),
+          port: configService.getOrThrow<number>('redis.port'),
+          password: configService.get<string>('redis.password'),
+        },
       }),
     }),
     DatabaseModule,

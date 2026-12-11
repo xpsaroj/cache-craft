@@ -63,7 +63,7 @@ export class BookingsService {
             0,
         );
 
-        return this.bookingsRepository.create({
+        const booking = await this.bookingsRepository.create({
             eventId,
             userId,
             totalPrice: totalPrice.toFixed(2),
@@ -72,6 +72,12 @@ export class BookingsService {
                 price: seat.price,
             })),
         });
+
+        await Promise.all(reservations.map(reservation =>
+            this.reservationsRepository.delete(userId, reservation.id))
+        )
+
+        return booking;
     }
 
     async getAllBookings(userId: string) {

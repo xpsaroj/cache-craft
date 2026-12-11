@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { eq, and, sql, inArray, gt } from "drizzle-orm";
+import { eq, and, sql, inArray, gt, lte } from "drizzle-orm";
 
 import { DRIZZLE } from "src/database/database.constants";
 import type { DrizzleDb } from "src/database/database.types";
@@ -103,6 +103,28 @@ export class ReservationsRepository {
             .returning({
                 id: reservations.id,
                 seatId: reservations.seatId,
+            });
+
+        return deleted;
+    }
+
+    async deleteExpired(data: {
+        reservationId: string;
+        seatId: string;
+        expiresAt: Date;
+    }) {
+        const [deleted] = await this.db
+            .delete(reservations)
+            .where(
+                and(
+                    eq(reservations.id, data.reservationId),
+                    eq(reservations.seatId, data.seatId),
+                    eq(reservations.expiresAt, data.expiresAt),
+                    lte(reservations.expiresAt, new Date()),
+                ),
+            )
+            .returning({
+                id: reservations.id,
             });
 
         return deleted;
