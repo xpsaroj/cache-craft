@@ -71,7 +71,7 @@ export class EventsRepository {
             with: eventRelations,
         })
     }
-    
+
     async findMany(filters: FindEventsFilters) {
         const {
             title,
@@ -234,6 +234,41 @@ export class EventsRepository {
             })
 
         return event;
+    }
+
+    async updateEventStatuses(now = new Date()) {
+        const startedEvents = await this.db
+            .update(events)
+            .set({
+                status: EventStatus.ONGOING,
+                updatedAt: now,
+            })
+            .where(
+                and(
+                    eq(events.status, EventStatus.PUBLISHED),
+                    lte(events.startsAt, now),
+                ),
+            )
+            .returning({ id: events.id });
+
+        const completedEvents = await this.db
+            .update(events)
+            .set({
+                status: EventStatus.COMPLETED,
+                updatedAt: now,
+            })
+            .where(
+                and(
+                    eq(events.status, EventStatus.ONGOING),
+                    lte(events.endsAt, now),
+                ),
+            )
+            .returning({ id: events.id });
+
+        return {
+            startedEvents,
+            completedEvents,
+        };
     }
 
 
