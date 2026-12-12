@@ -34,3 +34,12 @@ export function cancelBooking(
     { method: "POST" },
   );
 }
+
+export function confirmBooking(
+  bookingId: string,
+): Promise<BookingStatusResult> {
+  return apiRequest<BookingStatusResult>(
+    `/bookings/${bookingId}/confirm`,
+    { method: "PATCH" },
+  );
+}

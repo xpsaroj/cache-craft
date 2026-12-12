@@ -3,6 +3,7 @@ import {
     BadRequestException,
     NotFoundException,
     ConflictException,
+    ForbiddenException,
 } from '@nestjs/common';
 
 import { BookingsRepository } from './bookings.repository';
@@ -73,7 +74,7 @@ export class BookingsService {
                 `Some seats are already booked: ${unavailableSeatIds.join(", ")}`,
             );
         }
-        
+
         const booking = await this.bookingsRepository.create({
             eventId,
             userId,
@@ -120,5 +121,40 @@ export class BookingsService {
         }
 
         return booking;
+    }
+
+    async confirmBooking(organizerId: string, bookingId: string) {
+        const booking = await this.bookingsRepository.findForOrganizer(bookingId);
+
+        if (!booking) {
+            throw new NotFoundException('Booking not found.');
+        }
+
+        if (booking.organizerId !== organizerId) {
+            throw new ForbiddenException(
+                'You are not authorized to confirm this booking.',
+            );
+        }
+
+        if (booking.status !== BookingStatus.PENDING) {
+            throw new ConflictException(
+                `Cannot confirm a booking with status ${booking.status}.`,
+            );
+        }
+
+        const confirmedBooking = await this.bookingsRepository.changeStatus(
+            booking.userId,
+            bookingId,
+            BookingStatus.CONFIRMED,
+            [BookingStatus.PENDING],
+        );
+
+        if (!confirmedBooking) {
+            throw new ConflictException(
+                'Booking status has changed. Please try again.',
+            );
+        }
+
+        return confirmedBooking;
     }
 }

@@ -3,7 +3,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 
 import { DRIZZLE } from 'src/database/database.constants';
 import type { DrizzleDb } from 'src/database/database.types';
-import { bookings, bookingItems } from 'src/database/schema';
+import { bookings, bookingItems, events } from 'src/database/schema';
 import { BookingStatus } from 'src/database/schema';
 import type { CreateBookingData } from './bookings.types';
 
@@ -95,6 +95,23 @@ export class BookingsRepository {
         });
     }
 
+    async findForOrganizer(bookingId: string) {
+        const [booking] = await this.db
+            .select({
+                id: bookings.id,
+                eventId: bookings.eventId,
+                userId: bookings.userId,
+                status: bookings.status,
+                totalPrice: bookings.totalPrice,
+                organizerId: events.organizerId,
+            })
+            .from(bookings)
+            .innerJoin(events, eq(bookings.eventId, events.id))
+            .where(eq(bookings.id, bookingId));
+
+        return booking;
+    }
+
     async changeStatus(userId: string, bookingId: string, status: BookingStatus, allowedStatuses: BookingStatus[]) {
         const [booking] = await this.db
             .update(bookings)
@@ -118,7 +135,7 @@ export class BookingsRepository {
         const unavailableSeats = await this.db
             .select({
                 seatId: bookingItems.seatId,
-                
+
             })
             .from(bookingItems)
             .innerJoin(

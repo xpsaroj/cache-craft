@@ -6,11 +6,14 @@ import {
   Param,
   ParseUUIDPipe,
   Get,
+  Patch,
 } from '@nestjs/common';
 
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/auth.types';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
 
 import { BookingsService } from './bookings.service';
 import { CreateBookingDto } from './dto/creat-booking.dto';
@@ -45,6 +48,16 @@ export class BookingsController {
     @Param('bookingId', ParseUUIDPipe) bookingId: string,
   ) {
     return this.bookingsService.cancelBooking(user.id, bookingId);
+  }
+
+  @Patch(':bookingId/confirm')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ORGANIZER')
+  async confirmBooking(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('bookingId', ParseUUIDPipe) bookingId: string,
+  ) {
+    return this.bookingsService.confirmBooking(user.id, bookingId);
   }
 }
 

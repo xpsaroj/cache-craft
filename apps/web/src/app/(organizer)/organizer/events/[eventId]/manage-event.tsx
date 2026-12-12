@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useMemo, useState } from "react";
@@ -26,6 +27,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { ErrorState } from "@/components/ui/error-state";
 import { PageLoading } from "@/components/ui/page-loading";
 import { StatCard } from "@/components/ui/stat-card";
+
 import { getErrorMessage } from "@/lib/api/client";
 import {
   cancelEvent,
@@ -35,16 +37,25 @@ import {
   publishEvent,
   unpublishEvent,
 } from "@/lib/api/events";
+import { confirmBooking } from "@/lib/api/bookings";
+
 import { useAuth } from "@/lib/auth/auth-provider";
 import { useApiQuery } from "@/lib/hooks/use-api-query";
 import { useToast } from "@/lib/toast/toast-provider";
-import type { Event, EventSeat } from "@/types/api";
+
+import type {
+  Event,
+  EventSeatOverview,
+} from "@/types/api";
+
+import { cn } from "@/lib/utils/cn";
 import {
   formatDateTime,
   formatDateTimeRange,
   formatNumber,
   formatPrice,
 } from "@/lib/utils/format";
+
 import {
   EVENT_STATUS_LABELS,
   eventStatusTone,
@@ -52,7 +63,7 @@ import {
 
 interface ManageEventData {
   event: Event;
-  seats: EventSeat[];
+  seats: EventSeatOverview[];
 }
 
 interface RowSummary {
@@ -62,11 +73,21 @@ interface RowSummary {
   maxPrice: number;
 }
 
+interface SeatRow {
+  row: string;
+  seats: EventSeatOverview[];
+}
+
 type ConfirmAction = "publish" | "unpublish" | "cancel" | "delete";
 
 const confirmContent: Record<
   ConfirmAction,
-  { title: string; description: string; confirmLabel: string; destructive: boolean }
+  {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    destructive: boolean;
+  }
 > = {
   publish: {
     title: "Publish this event?",
@@ -98,13 +119,63 @@ const confirmContent: Record<
   },
 };
 
+const SEAT_STATUS_CONFIG = {
+  AVAILABLE: {
+    label: "Available",
+    className:
+      "border-emerald-300 bg-emerald-50 text-emerald-800",
+    legendClassName: "bg-emerald-500",
+  },
+  RESERVED: {
+    label: "Reserved",
+    className: "border-blue-300 bg-blue-300 text-blue-800",
+    legendClassName: "bg-blue-500",
+  },
+  PENDING: {
+    label: "Pending",
+    className: "border-orange-300 bg-orange-300 text-orange-800",
+    legendClassName: "bg-orange-500",
+  },
+  BOOKED: {
+    label: "Booked",
+    className: "border-red-300 bg-red-300 text-red-800",
+    legendClassName: "bg-red-500",
+  },
+} as const;
+
+function groupSeats(seats: EventSeatOverview[]): SeatRow[] {
+  const rows = new Map<string, EventSeatOverview[]>();
+
+  for (const seat of seats) {
+    const existing = rows.get(seat.row) ?? [];
+    existing.push(seat);
+    rows.set(seat.row, existing);
+  }
+
+  return Array.from(rows, ([row, seats]) => ({
+    row,
+    seats,
+  })).sort((a, b) =>
+    a.row.localeCompare(b.row, undefined, { numeric: true }),
+  );
+}
+
 export function ManageEvent({ eventId }: { eventId: string }) {
   const router = useRouter();
   const { user } = useAuth();
   const { toast } = useToast();
+
   const [dialog, setDialog] = useState<ConfirmAction | null>(null);
   const [isActing, setIsActing] = useState(false);
-  const { data, error, isLoading, refresh } = useApiQuery<ManageEventData>(
+  const [selectedSeatId, setSelectedSeatId] = useState<string | null>(null);
+  const [isConfirmingBooking, setIsConfirmingBooking] = useState(false);
+
+  const {
+    data,
+    error,
+    isLoading,
+    refresh,
+  } = useApiQuery<ManageEventData>(
     `organizer-event:${eventId}`,
     async (signal) => {
       const [event, seats] = await Promise.all([
@@ -119,6 +190,15 @@ export function ManageEvent({ eventId }: { eventId: string }) {
 
   const event = data?.event ?? null;
   const seats = useMemo(() => data?.seats ?? [], [data]);
+
+  const seatRows = useMemo(
+    () => groupSeats(seats),
+    [seats],
+  );
+
+  const selectedSeat =
+    seats.find((seat) => seat.seatId === selectedSeatId) ?? null;
+
   const rowSummaries = useMemo<RowSummary[]>(() => {
     const rows = new Map<string, RowSummary>();
 
@@ -212,6 +292,36 @@ export function ManageEvent({ eventId }: { eventId: string }) {
     }
   };
 
+  const handleConfirmBooking = async () => {
+    if (!selectedSeat?.booking || selectedSeat.status !== "PENDING") {
+      return;
+    }
+
+    setIsConfirmingBooking(true);
+
+    try {
+      await confirmBooking(selectedSeat.booking.id);
+
+      toast({
+        title: "Booking confirmed",
+        description: `Booking for seat ${selectedSeat.seatCode} has been confirmed.`,
+        variant: "success",
+      });
+
+      await refresh();
+    } catch (confirmError) {
+      toast({
+        title: "Couldn't confirm booking",
+        description: getErrorMessage(confirmError),
+        variant: "error",
+      });
+
+      refresh();
+    } finally {
+      setIsConfirmingBooking(false);
+    }
+  };
+
   if (isLoading) {
     return <PageLoading label="Loading event" />;
   }
@@ -226,6 +336,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
             { label: "Event" },
           ]}
         />
+
         <ErrorState
           className="mt-8"
           title="Event not found"
@@ -248,11 +359,13 @@ export function ManageEvent({ eventId }: { eventId: string }) {
             { label: "Event" },
           ]}
         />
+
         <ErrorState
           className="mt-8"
           title="You can't manage this event"
           message="This event belongs to another organizer."
         />
+
         <div className="mt-4">
           <Link
             href="/organizer/events"
@@ -267,10 +380,13 @@ export function ManageEvent({ eventId }: { eventId: string }) {
 
   const canEdit =
     event.status === "DRAFT" || event.status === "PUBLISHED";
+
   const canCancel =
     event.status === "DRAFT" || event.status === "PUBLISHED";
+
   const canDelete =
     event.status === "DRAFT" || event.status === "CANCELLED";
+
   const dialogDetails = dialog ? confirmContent[dialog] : null;
 
   return (
@@ -293,6 +409,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
             <Badge tone={eventStatusTone(event.status)} dot>
               {EVENT_STATUS_LABELS[event.status]}
             </Badge>
+
             {canEdit ? (
               <Link
                 href={`/organizer/events/${event.id}/edit`}
@@ -301,6 +418,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                 Edit
               </Link>
             ) : null}
+
             {event.status !== "DRAFT" ? (
               <Link
                 href={`/events/${event.id}`}
@@ -309,11 +427,13 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                 View public page
               </Link>
             ) : null}
+
             {event.status === "DRAFT" ? (
               <Button onClick={() => setDialog("publish")}>
                 Publish
               </Button>
             ) : null}
+
             {event.status === "PUBLISHED" ? (
               <Button
                 variant="outline"
@@ -333,12 +453,14 @@ export function ManageEvent({ eventId }: { eventId: string }) {
           value={formatNumber(seats.length)}
           helper="Total seats in the seating chart."
         />
+
         <StatCard
           icon={LayoutGrid}
           label="Rows"
           value={formatNumber(rowSummaries.length)}
           helper="Distinct seat rows."
         />
+
         <StatCard
           icon={Tag}
           label="Price range"
@@ -349,6 +471,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="space-y-6">
+          {/* Event details */}
           <section className="rounded-xl border border-line bg-surface p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -359,6 +482,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   The schedule and venue customers will see.
                 </p>
               </div>
+
               <Badge tone={eventStatusTone(event.status)}>
                 {EVENT_STATUS_LABELS[event.status]}
               </Badge>
@@ -374,6 +498,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   {formatDateTimeRange(event.startsAt, event.endsAt)}
                 </dd>
               </div>
+
               <div>
                 <dt className="flex items-center gap-2 text-sm font-medium text-ink">
                   <CalendarDays className="size-4 text-ink-muted" aria-hidden />
@@ -384,19 +509,23 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   {formatDateTime(event.bookingClosesAt)}
                 </dd>
               </div>
+
               <div>
                 <dt className="flex items-center gap-2 text-sm font-medium text-ink">
                   <MapPin className="size-4 text-ink-muted" aria-hidden />
                   Venue
                 </dt>
                 <dd className="mt-1 space-y-0.5 pl-6 text-sm leading-6 text-ink-muted">
-                  <p className="font-medium text-ink-soft">{event.venue.name}</p>
+                  <p className="font-medium text-ink-soft">
+                    {event.venue.name}
+                  </p>
                   <p>{event.venue.address}</p>
                   <p>
                     {event.venue.city}, {event.venue.country}
                   </p>
                 </dd>
               </div>
+
               <div>
                 <dt className="flex items-center gap-2 text-sm font-medium text-ink">
                   <UserRound className="size-4 text-ink-muted" aria-hidden />
@@ -415,22 +544,25 @@ export function ManageEvent({ eventId }: { eventId: string }) {
             </div>
           </section>
 
-          <section className="rounded-xl border border-line bg-surface">
+          {/* Seating chart */}
+          <section className="overflow-hidden rounded-xl border border-line bg-surface">
             <div className="flex items-center justify-between gap-3 border-b border-line px-6 py-4">
               <div>
-                <h2 className="text-base font-semibold text-ink">Seating</h2>
+                <h2 className="text-base font-semibold text-ink">
+                  Seating and bookings
+                </h2>
                 <p className="mt-0.5 text-xs text-ink-muted">
-                  Add rows while the event is a draft.
+                  Select a seat to view its reservation or booking details.
                 </p>
               </div>
-              <span className="text-sm text-ink-muted">
-                {formatNumber(seats.length)}{" "}
-                {seats.length === 1 ? "seat" : "seats"}
+
+              <span className="shrink-0 text-sm text-ink-muted">
+                {formatNumber(seats.length)} seats
               </span>
             </div>
 
-            <div className="p-6">
-              {rowSummaries.length === 0 ? (
+            <div className="space-y-6 p-5 sm:p-6">
+              {seats.length === 0 ? (
                 <Alert
                   variant={event.status === "DRAFT" ? "info" : "warning"}
                   title="No seats yet"
@@ -440,45 +572,262 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                     : "This event has no seating yet and can't take bookings until seats are added."}
                 </Alert>
               ) : (
-                <ul className="divide-y divide-line">
-                  {rowSummaries.map((row) => (
-                    <li
-                      key={row.row}
-                      className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="flex size-9 items-center justify-center rounded-md border border-line bg-surface-subtle text-xs font-semibold text-ink">
-                          {row.row}
-                        </span>
+                <>
+                  {/* Legend */}
+                  <div className="flex flex-wrap gap-x-5 gap-y-3">
+                    {(
+                      Object.entries(SEAT_STATUS_CONFIG) as [
+                        keyof typeof SEAT_STATUS_CONFIG,
+                        (typeof SEAT_STATUS_CONFIG)[keyof typeof SEAT_STATUS_CONFIG],
+                      ][]
+                    ).map(([status, config]) => (
+                      <div
+                        key={status}
+                        className="flex items-center gap-2 text-xs text-ink-muted"
+                      >
+                        <span
+                          className={cn(
+                            "size-3 rounded-sm",
+                            config.legendClassName,
+                          )}
+                        />
+                        {config.label}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Stage */}
+                  <div className="mx-auto max-w-xl">
+                    <div className="rounded-t-[50%] border-t-4 border-line-strong pt-3 text-center">
+                      <span className="text-xs font-semibold tracking-[0.25em] text-ink-subtle uppercase">
+                        Stage / Screen
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Seat map */}
+                  <div className="overflow-x-auto pb-2">
+                    <div className="mx-auto w-fit min-w-full space-y-3">
+                      {seatRows.map((row) => (
+                        <div
+                          key={row.row}
+                          className="flex items-center justify-center gap-3"
+                        >
+                          <span className="w-7 shrink-0 text-center text-xs font-semibold text-ink-subtle">
+                            {row.row}
+                          </span>
+
+                          <div className="flex flex-wrap justify-center gap-2">
+                            {row.seats.map((seat) => {
+                              const config = SEAT_STATUS_CONFIG[seat.status];
+                              const isSelected =
+                                seat.seatId === selectedSeatId;
+
+                              return (
+                                <button
+                                  key={seat.seatId}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  aria-label={`Seat ${seat.seatCode}: ${config.label}, ${formatPrice(seat.price)}`}
+                                  title={`${seat.seatCode} · ${config.label} · ${formatPrice(seat.price)}`}
+                                  onClick={() =>
+                                    setSelectedSeatId(seat.seatId)
+                                  }
+                                  className={cn(
+                                    "flex size-9 shrink-0 items-center justify-center rounded-md border text-xs font-semibold transition-all",
+                                    config.className,
+                                    "cursor-pointer hover:-translate-y-0.5 hover:shadow-sm",
+                                    isSelected &&
+                                      "border-ink bg-ink text-ink-inverse ring-2 ring-ink ring-offset-2",
+                                  )}
+                                >
+                                  {seat.number}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <span className="w-7 shrink-0 text-center text-xs font-semibold text-ink-subtle">
+                            {row.row}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <p className="text-center text-xs text-ink-subtle">
+                    Select any seat to inspect its current status.
+                  </p>
+
+                  {/* Selected seat details */}
+                  {selectedSeat ? (
+                    <div className="rounded-xl border border-line bg-surface-subtle p-5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <p className="text-sm font-medium text-ink">
-                            Row {row.row}
+                          <p className="text-xs font-medium text-ink-muted">
+                            Selected seat
                           </p>
-                          <p className="mt-0.5 text-xs text-ink-muted">
-                            {formatNumber(row.count)}{" "}
-                            {row.count === 1 ? "seat" : "seats"}
+                          <h3 className="mt-1 text-lg font-semibold text-ink">
+                            {selectedSeat.seatCode}
+                          </h3>
+                        </div>
+
+                        <Badge
+                          tone={
+                            selectedSeat.status === "AVAILABLE"
+                              ? "success"
+                              : selectedSeat.status === "RESERVED"
+                                ? "info"
+                                : selectedSeat.status === "PENDING"
+                                  ? "warning"
+                                  : "danger"
+                          }
+                        >
+                          {SEAT_STATUS_CONFIG[selectedSeat.status].label}
+                        </Badge>
+                      </div>
+
+                      <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                        <div>
+                          <p className="text-xs text-ink-muted">Row</p>
+                          <p className="mt-1 font-medium text-ink">
+                            {selectedSeat.row}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-ink-muted">Seat number</p>
+                          <p className="mt-1 font-medium text-ink">
+                            {selectedSeat.number}
+                          </p>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-ink-muted">Price</p>
+                          <p className="mt-1 font-medium text-ink">
+                            {formatPrice(selectedSeat.price)}
                           </p>
                         </div>
                       </div>
-                      <p className="text-sm font-medium text-ink">
-                        {row.minPrice === row.maxPrice
-                          ? formatPrice(row.minPrice)
-                          : `${formatPrice(row.minPrice)} – ${formatPrice(row.maxPrice)}`}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
+
+                      {selectedSeat.status === "RESERVED" &&
+                      selectedSeat.reservation ? (
+                        <div className="mt-4 border-t border-line pt-4">
+                          <h4 className="text-sm font-semibold text-ink">
+                            Active reservation
+                          </h4>
+
+                          <dl className="mt-3 space-y-2 text-sm">
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-ink-muted">
+                                Customer ID
+                              </dt>
+                              <dd className="break-all text-right font-medium text-ink">
+                                {selectedSeat.reservation.userId}
+                              </dd>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-ink-muted">
+                                Expires at
+                              </dt>
+                              <dd className="text-right font-medium text-ink">
+                                {formatDateTime(
+                                  selectedSeat.reservation.expiresAt,
+                                )}
+                              </dd>
+                            </div>
+                          </dl>
+
+                          <p className="mt-3 text-xs leading-5 text-ink-muted">
+                            This seat is temporarily held and has not yet been
+                            converted into a booking.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {selectedSeat.booking ? (
+                        <div className="mt-4 border-t border-line pt-4">
+                          <h4 className="text-sm font-semibold text-ink">
+                            Booking details
+                          </h4>
+
+                          <dl className="mt-3 space-y-2 text-sm">
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-ink-muted">
+                                Booking ID
+                              </dt>
+                              <dd className="break-all text-right font-medium text-ink">
+                                {selectedSeat.booking.id}
+                              </dd>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-ink-muted">
+                                Customer ID
+                              </dt>
+                              <dd className="break-all text-right font-medium text-ink">
+                                {selectedSeat.booking.userId}
+                              </dd>
+                            </div>
+
+                            <div className="flex justify-between gap-3">
+                              <dt className="text-ink-muted">
+                                Status
+                              </dt>
+                              <dd className="font-medium text-ink">
+                                {selectedSeat.booking.status}
+                              </dd>
+                            </div>
+                          </dl>
+
+                          {selectedSeat.booking.status === "PENDING" ? (
+                            <div className="mt-4">
+                              <Button
+                                className="w-full"
+                                onClick={handleConfirmBooking}
+                                isLoading={isConfirmingBooking}
+                                disabled={isConfirmingBooking}
+                              >
+                                Confirm booking
+                              </Button>
+
+                              <p className="mt-2 text-xs leading-5 text-ink-muted">
+                                Confirming changes the booking status to
+                                confirmed. The seat will remain booked.
+                              </p>
+                            </div>
+                          ) : selectedSeat.booking.status === "CONFIRMED" ? (
+                            <p className="mt-3 text-xs leading-5 text-emerald-700">
+                              This booking has already been confirmed.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {selectedSeat.status === "AVAILABLE" ? (
+                        <p className="mt-4 border-t border-line pt-4 text-sm text-ink-muted">
+                          This seat is currently available and has no active
+                          reservation or booking.
+                        </p>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </>
               )}
 
+              {/* Add seats */}
               {event.status === "DRAFT" ? (
-                <div className="mt-6 border-t border-line pt-6">
+                <div className="border-t border-line pt-6">
                   <h3 className="text-sm font-semibold text-ink">
                     Add seats
                   </h3>
+
                   <p className="mt-1 text-xs leading-5 text-ink-muted">
-                    New rows are added to the existing chart. This API doesn&apos;t
-                    support editing or removing seats after they&apos;re created.
+                    New rows are added to the existing chart. This API doesn't
+                    support editing or removing seats after they're created.
                   </p>
+
                   <div className="mt-4">
                     <SeatRowsForm
                       eventId={event.id}
@@ -488,7 +837,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   </div>
                 </div>
               ) : (
-                <p className="mt-5 text-xs leading-5 text-ink-subtle">
+                <p className="border-t border-line pt-5 text-xs leading-5 text-ink-subtle">
                   Seats can only be added while the event is a draft.
                 </p>
               )}
@@ -496,11 +845,13 @@ export function ManageEvent({ eventId }: { eventId: string }) {
           </section>
         </div>
 
+        {/* Sidebar */}
         <aside className="space-y-4 lg:sticky lg:top-24">
           <div className="rounded-xl border border-line bg-surface p-5">
             <h2 className="text-sm font-semibold text-ink">
               Event actions
             </h2>
+
             <div className="mt-3 space-y-2">
               {canEdit ? (
                 <Link
@@ -510,6 +861,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   Edit details
                 </Link>
               ) : null}
+
               {event.status !== "DRAFT" ? (
                 <Link
                   href={`/events/${event.id}`}
@@ -518,6 +870,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   View public page
                 </Link>
               ) : null}
+
               {event.status === "DRAFT" ? (
                 <Button
                   className="w-full"
@@ -526,6 +879,7 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                   Publish event
                 </Button>
               ) : null}
+
               {event.status === "PUBLISHED" ? (
                 <Button
                   variant="outline"
@@ -539,15 +893,19 @@ export function ManageEvent({ eventId }: { eventId: string }) {
           </div>
 
           <div className="rounded-xl border border-line bg-surface p-5">
-            <h2 className="text-sm font-semibold text-danger">Danger zone</h2>
+            <h2 className="text-sm font-semibold text-danger">
+              Danger zone
+            </h2>
+
             {canCancel || canDelete ? (
               <div className="mt-3 space-y-4">
                 {canCancel ? (
                   <div>
                     <p className="text-sm leading-6 text-ink-muted">
                       Cancel this event to stop bookings. Events with bookings
-                      can&apos;t be cancelled.
+                      can't be cancelled.
                     </p>
+
                     <Button
                       variant="destructive"
                       size="sm"
@@ -558,12 +916,14 @@ export function ManageEvent({ eventId }: { eventId: string }) {
                     </Button>
                   </div>
                 ) : null}
+
                 {canDelete ? (
                   <div className="border-t border-line pt-4">
                     <p className="text-sm leading-6 text-ink-muted">
                       Delete the event permanently. Drafts and cancelled
                       events can be removed.
                     </p>
+
                     <Button
                       variant="destructive"
                       size="sm"
