@@ -113,4 +113,28 @@ export class BookingsRepository {
 
         return booking;
     }
+
+    async findUnavailableSeatIds(seatIds: string[]) {
+        const unavailableSeats = await this.db
+            .select({
+                seatId: bookingItems.seatId,
+                
+            })
+            .from(bookingItems)
+            .innerJoin(
+                bookings,
+                eq(bookingItems.bookingId, bookings.id),
+            )
+            .where(
+                and(
+                    inArray(bookingItems.seatId, seatIds),
+                    inArray(bookings.status, [
+                        BookingStatus.PENDING,
+                        BookingStatus.CONFIRMED,
+                    ]),
+                ),
+            );
+
+        return [...new Set(unavailableSeats.map((item) => item.seatId))];
+    }
 }

@@ -63,6 +63,17 @@ export class BookingsService {
             0,
         );
 
+        const unavailableSeatIds =
+            await this.bookingsRepository.findUnavailableSeatIds(
+                dto.seatIds,
+            );
+
+        if (unavailableSeatIds.length > 0) {
+            throw new ConflictException(
+                `Some seats are already booked: ${unavailableSeatIds.join(", ")}`,
+            );
+        }
+        
         const booking = await this.bookingsRepository.create({
             eventId,
             userId,

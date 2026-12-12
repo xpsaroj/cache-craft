@@ -238,7 +238,7 @@ export const bookingItems = pgTable(
     },
     (table) => [
         index("booking_items_booking_idx").on(table.bookingId),
-        unique("booking_items_seat_unique").on(table.seatId),
+        index("booking_items_seat_idx").on(table.seatId),
     ],
 );
 
