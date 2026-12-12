@@ -101,10 +101,12 @@ export class EventsController {
   }
 
   @Get(':eventId/seats')
+  @UseGuards(JwtAuthGuard)
   getEventSeats(
-    @Param('eventId', new ParseUUIDPipe()) eventId: string
+    @Param('eventId', new ParseUUIDPipe()) eventId: string,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.eventsService.getEventSeats(eventId);
+    return this.eventsService.getEventSeats(eventId, user.id, user.role);
   }
 
   @Post(':eventId/seats')

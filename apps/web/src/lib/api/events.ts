@@ -6,6 +6,7 @@ import type {
   EventStatus,
   EventStatusResult,
   PaginatedResult,
+  EventSeatOverview,
 } from "@/types/api";
 import { apiRequest, buildQueryString } from "./client";
 
@@ -63,11 +64,14 @@ export function getEvent(
 export function getEventSeats(
   eventId: string,
   signal?: AbortSignal,
-): Promise<EventSeat[]> {
-  return apiRequest<EventSeat[]>(`/events/${eventId}/seats`, {
-    signal,
-    auth: false,
-  });
+): Promise<EventSeatOverview[]> {
+  return apiRequest<EventSeatOverview[]>(
+    `/events/${eventId}/seats`,
+    {
+      signal,
+      auth: true,
+    },
+  );
 }
 
 export function createEvent(

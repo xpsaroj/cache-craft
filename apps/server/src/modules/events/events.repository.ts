@@ -1,10 +1,10 @@
 import { Injectable, Inject } from "@nestjs/common";
-import { and, eq, ilike, gte, lte, count, inArray, asc } from 'drizzle-orm';
+import { and, eq, ilike, gte, gt, lte, count, inArray, asc } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 
 import { DRIZZLE } from "src/database/database.constants"
 import type { DrizzleDb } from "src/database/database.types";
-import { events, eventSeats, EventStatus } from "src/database/schema"
+import { events, eventSeats, EventStatus, reservations, bookings, bookingItems, BookingStatus } from "src/database/schema"
 import { CreateEventData, FindEventsFilters, UpdateEventData, CreateEventSeatsData } from "./events.types";
 import { createPaginatedResult } from "src/common/utils/create-paginated-result";
 
@@ -298,5 +298,67 @@ export class EventsRepository {
                 ...seat
             })))
             .returning();
+    }
+
+    async getSeatOverview(eventId: string) {
+        const now = new Date();
+
+        const activeBookingItems = this.db
+            .select({
+                seatId: bookingItems.seatId,
+                bookingId: bookingItems.bookingId,
+            })
+            .from(bookingItems)
+            .innerJoin(
+                bookings,
+                eq(bookings.id, bookingItems.bookingId),
+            )
+            .where(
+                inArray(bookings.status, [
+                    BookingStatus.PENDING,
+                    BookingStatus.CONFIRMED,
+                ]),
+            )
+            .as("active_booking_items");
+
+        const rows = await this.db
+            .select({
+                seatId: eventSeats.id,
+                seatCode: eventSeats.seatCode,
+                row: eventSeats.row,
+                number: eventSeats.number,
+                price: eventSeats.price,
+
+                reservationId: reservations.id,
+                reservationUserId: reservations.userId,
+                reservationExpiresAt: reservations.expiresAt,
+
+                bookingId: bookings.id,
+                bookingUserId: bookings.userId,
+                bookingStatus: bookings.status,
+            })
+            .from(eventSeats)
+            .leftJoin(
+                reservations,
+                and(
+                    eq(reservations.seatId, eventSeats.id),
+                    gt(reservations.expiresAt, now),
+                ),
+            )
+            .leftJoin(
+                activeBookingItems,
+                eq(activeBookingItems.seatId, eventSeats.id),
+            )
+            .leftJoin(
+                bookings,
+                eq(bookings.id, activeBookingItems.bookingId),
+            )
+            .where(eq(eventSeats.eventId, eventId))
+            .orderBy(
+                asc(eventSeats.row),
+                asc(eventSeats.number),
+            );
+
+        return rows;
     }
 }

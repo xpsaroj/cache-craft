@@ -7,7 +7,7 @@ import {
     Logger,
 } from '@nestjs/common';
 
-import { EventStatus } from 'src/database/schema';
+import { EventStatus, UserRole, BookingStatus } from 'src/database/schema';
 import { RedisService } from 'src/redis/redis.service';
 import { EventsRepository } from './events.repository';
 import { BookingsRepository } from '../bookings/bookings.repository';
@@ -393,8 +393,74 @@ export class EventsService {
         );
     }
 
-    async getEventSeats(eventId: string) {
-        return this.eventsRepository.findSeats(eventId);
+    async getEventSeats(eventId: string, userId: string, role: UserRole) {
+        const event = await this.eventsRepository.findMetadataById(eventId);
+
+        if (!event) {
+            throw new NotFoundException("Event not found");
+        }
+
+        if (role === UserRole.ORGANIZER && event.organizerId !== userId) {
+            throw new ForbiddenException("You cannot view this event's seats");
+        }
+
+        const seats = await this.eventsRepository.getSeatOverview(eventId);
+
+        return seats.map((seat) => {
+            const status = seat.reservationId
+                ? "RESERVED"
+                : seat.bookingStatus === BookingStatus.PENDING
+                    ? "PENDING"
+                    : seat.bookingStatus === BookingStatus.CONFIRMED
+                        ? "BOOKED"
+                        : "AVAILABLE";
+
+            const isMine =
+                seat.reservationUserId === userId ||
+                seat.bookingUserId === userId;
+
+            return {
+                seatId: seat.seatId,
+                seatCode: seat.seatCode,
+                row: seat.row,
+                number: seat.number,
+                price: seat.price,
+                status,
+                isMine,
+
+                ...(role === UserRole.ORGANIZER
+                    ? {
+                        reservation: seat.reservationId
+                            ? {
+                                id: seat.reservationId,
+                                userId: seat.reservationUserId,
+                                expiresAt: seat.reservationExpiresAt,
+                            }
+                            : null,
+                        booking: seat.bookingId
+                            ? {
+                                id: seat.bookingId,
+                                userId: seat.bookingUserId,
+                                status: seat.bookingStatus,
+                            }
+                            : null,
+                    }
+                    : {
+                        reservation: isMine && seat.reservationId
+                            ? {
+                                id: seat.reservationId,
+                                expiresAt: seat.reservationExpiresAt,
+                            }
+                            : null,
+                        booking: isMine && seat.bookingId
+                            ? {
+                                id: seat.bookingId,
+                                status: seat.bookingStatus,
+                            }
+                            : null,
+                    }),
+            };
+        });
     }
 
     async createEventSeats(

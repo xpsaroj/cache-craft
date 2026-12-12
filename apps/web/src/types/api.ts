@@ -159,3 +159,35 @@ export interface BookingStatusResult {
   id: string;
   status: BookingStatus;
 }
+
+export const SEAT_STATUSES = [
+  "AVAILABLE",
+  "RESERVED",
+  "PENDING",
+  "BOOKED",
+] as const;
+
+export type SeatStatus = (typeof SEAT_STATUSES)[number];
+
+export interface EventSeatOverview {
+  seatId: string;
+  seatCode: string;
+  row: string;
+  number: number;
+  price: string;
+
+  status: SeatStatus;
+  isMine: boolean;
+
+  reservation: {
+    id: string;
+    expiresAt: string;
+    userId?: string;
+  } | null;
+
+  booking: {
+    id: string;
+    status: BookingStatus;
+    userId?: string;
+  } | null;
+}
