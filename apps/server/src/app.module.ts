@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from "@nestjs/config";
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import {
   ThrottlerGuard,
   ThrottlerModule,
@@ -21,6 +21,8 @@ import { VenuesModule } from './modules/venues/venues.module';
 import { RedisModule } from './redis/redis.module';
 import { SessionsModule } from './modules/sessions/sessions.module';
 import { RedisService } from './redis/redis.service';
+import { MetricsModule } from './metrics/metrics.module';
+import { ResponseTransformInterceptor } from "./common/interceptors/response-transform.interceptor";
 
 @Module({
   imports: [
@@ -65,12 +67,17 @@ import { RedisService } from './redis/redis.service';
     BookingsModule,
     VenuesModule,
     RedisModule,
-    SessionsModule
+    SessionsModule,
+    MetricsModule,
   ],
   providers: [
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: ResponseTransformInterceptor,
     },
   ],
 })

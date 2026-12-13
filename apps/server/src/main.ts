@@ -6,7 +6,6 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ResponseTransformInterceptor } from "./common/interceptors/response-transform.interceptor";
 import { ApiExceptionFilter, formatValidationErrors } from './common/filters/api-exception.filter';
 
 async function bootstrap() {
@@ -44,10 +43,6 @@ async function bootstrap() {
           errors: formatValidationErrors(errors),
         }),
     }),
-  );
-
-  app.useGlobalInterceptors(
-    new ResponseTransformInterceptor(),
   );
 
   app.useGlobalFilters(new ApiExceptionFilter());

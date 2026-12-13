@@ -9,6 +9,7 @@ import {
 
 import { EventStatus, UserRole, BookingStatus } from 'src/database/schema';
 import { RedisService } from 'src/redis/redis.service';
+import { MetricsService } from 'src/metrics/metrics.service';
 import { EventsRepository } from './events.repository';
 import { BookingsRepository } from '../bookings/bookings.repository';
 import { CreateEventDto } from './dto/create-event.dto';
@@ -24,6 +25,7 @@ export class EventsService {
         private readonly eventsRepository: EventsRepository,
         private readonly bookingsRepository: BookingsRepository,
         private readonly redisService: RedisService,
+        private readonly metricsService: MetricsService,
     ) { }
 
     private readonly logger = new Logger(EventsService.name);
@@ -130,16 +132,21 @@ export class EventsService {
 
             if (cachedEvent) {
                 try {
-                    return JSON.parse(cachedEvent)
+                    const event = JSON.parse(cachedEvent)
+                    this.metricsService.recordCacheHit('event');
+                    return event;
                 } catch {
+                    this.metricsService.recordCacheError('event');
                     // Invalid cached data: fall back to pg
                     await this.redisService.client.del(cacheKey);
                 }
             }
         } catch (error) {
+            this.metricsService.recordCacheError('event');
             this.logger.warn(`Redis cache read failed: ${error instanceof Error ? error.message : String(error)}`);
         }
 
+        this.metricsService.recordCacheMiss('event');
         // Cache miss: query pg
         const event = await this.eventsRepository.findById(eventId);
 
@@ -156,6 +163,7 @@ export class EventsService {
                 300,
             );
         } catch (error) {
+            this.metricsService.recordCacheError('event');
             this.logger.warn(`Redis cache write failed: ${error instanceof Error ? error.message : String(error)}`);
         }
 
@@ -186,14 +194,20 @@ export class EventsService {
 
             if (cachedEvents) {
                 try {
-                    return JSON.parse(cachedEvents);
+                    const events = JSON.parse(cachedEvents);
+                    this.metricsService.recordCacheHit('event_list');
+                    return events;
                 } catch {
+                    this.metricsService.recordCacheError('event_list');
                     await this.redisService.client.del(cacheKey);
                 }
             }
         } catch (error) {
+            this.metricsService.recordCacheError('event_list');
             this.logger.warn(`Redis cache read failed: ${error instanceof Error ? error.message : String(error)}`);
         }
+
+        this.metricsService.recordCacheMiss('event_list');
 
         const events = await this.eventsRepository.findMany(filters);
 
@@ -205,6 +219,7 @@ export class EventsService {
                 120,
             );
         } catch (error) {
+            this.metricsService.recordCacheError('event_list');
             this.logger.warn(`Redis cache write failed: ${error instanceof Error ? error.message : String(error)}`);
         }
 

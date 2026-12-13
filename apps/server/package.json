@@ -34,6 +34,7 @@
     "@nestjs/passport": "^11.0.5",
     "@nestjs/platform-express": "^11.0.1",
     "@nestjs/throttler": "^6.8.0",
+    "@prometheus-io/client": "^0.16.1",
     "argon2": "^0.45.1",
     "bullmq": "^6.7.13",
     "class-transformer": "^0.5.1",

@@ -4,15 +4,30 @@ import {
     Injectable,
     NestInterceptor,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { map, Observable } from 'rxjs';
+
+import { SKIP_RESPONSE_TRANSFORM } from '../decorators/skip-response-transform.decorator';
 
 @Injectable()
 export class ResponseTransformInterceptor<T>
-    implements NestInterceptor<T, { success: true; data: unknown; message?: string }> {
+    implements NestInterceptor<T, unknown> {
+
+    constructor(private readonly reflector: Reflector) { }
+
     intercept(
-        _context: ExecutionContext,
+        context: ExecutionContext,
         next: CallHandler<T>,
-    ): Observable<{ success: true; data: unknown; message?: string }> {
+    ): Observable<unknown> {
+        const skipTransform = this.reflector.getAllAndOverride<boolean>(
+            SKIP_RESPONSE_TRANSFORM,
+            [context.getHandler(), context.getClass()],
+        );
+
+        if (skipTransform) {
+            return next.handle();
+        }
+
         return next.handle().pipe(
             map((result) => {
                 if (
